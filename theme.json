@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "sixstars_alive",
+  "version": "1.0.0",
+  "minAppVersion": "1.7.1",
+  "name": "SIX STARS ALIVE",
+  "shortTag": "六星通缉",
+  "subtitle": "六星通缉动态版",
+  "description": "独立 FluxVM 动态仪表。湿地晨景、艺术街区、夜城窗格及地下隧道，NOS 按实际爆闪延时逐星入场后常亮。",
+  "author": "dowevip",
+  "authorUrl": "https://github.com/dowevip",
+  "license": "GPL-3.0-only",
+  "appearance": "dark",
+  "brands": [
+    "all"
+  ],
+  "screens": [
+    "all"
+  ],
+  "tags": [
+    "racing",
+    "navigation"
+  ],
+  "entryFile": "SixStarsAliveTheme.swift",
+  "entry": "drawSixStarsAliveTheme",
+  "assets": [
+    "assets/alive_canopy.png",
+    "assets/alive_coast.jpg",
+    "assets/alive_district.jpg",
+    "assets/alive_duo.png",
+    "assets/alive_facade_east.png",
+    "assets/alive_facade_reflect.png",
+    "assets/alive_facade_west.png",
+    "assets/alive_fronds.png",
+    "assets/alive_man.png",
+    "assets/alive_midnight.jpg",
+    "assets/alive_reeds.png",
+    "assets/alive_ripple.png",
+    "assets/alive_tunnel.jpg",
+    "assets/alive_tunnel_glint.png",
+    "assets/alive_wetlands.jpg",
+    "assets/alive_woman.png"
+  ],
+  "capabilities": {
+    "reactive": true,
+    "navigation": true,
+    "mapBackdrop": true,
+    "continuousDynamic": true,
+    "fullScreenMap": false,
+    "requiresNinebotBLE": false,
+    "usesGear": true,
+    "nitroOpaqueTakeover": false,
+    "customWallpaper": false
+  },
+  "mirrors": [
+    "https://gitee.com/dowevip/NinebotDash-Theme-SixStarsAlive"
+  ],
+  "nitroEntry": "drawSixStarsAliveNitro",
+  "preview": "preview.jpg"
+}
