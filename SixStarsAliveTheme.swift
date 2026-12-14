@@ -553,10 +553,10 @@ private func aliveTunnelGlow(canvas: DashCanvas, rect: DashRect, phase: Double, 
     }
 }
 
-private func aliveArt(canvas: DashCanvas, visible: DashRect, art: DashRect, iconAspect: Double, navDockedLeft: Bool, phase: Double) {
+private func aliveArt(canvas: DashCanvas, visible: DashRect, art: DashRect, iconAspect: Double, navDockedLeft: Bool, navActive: Bool, phase: Double) {
     let boost = smoothstep(aliveMotion.boostAlpha)
     let edge = aliveWipeProgress(aliveMotion.sceneAge)
-    let portraits = 1.0 - smoothstep(dClamp(aliveMotion.boostAlpha * 1.24, 0.0, 1.0))
+    let portraits = navActive ? 0.0 : (1.0 - smoothstep(dClamp(aliveMotion.boostAlpha * 1.24, 0.0, 1.0)))
     canvas.save()
     canvas.clipRect(rect: visible)
     if boost < 0.997 {
@@ -706,14 +706,14 @@ private func aliveAlarmIcon(canvas: DashCanvas, index: Int, size: Double, gap: D
 }
 
 private func aliveWantedRow(canvas: DashCanvas, top: DashRect, iconAspect: Double, isCompact: Bool, level: Int, coastalGear: Bool,
-    screenCenter: Double, navActive: Bool, navDockedLeft: Bool, mapTop: Double) {
+    screenCenter: Double, navActive: Bool, navDockedLeft: Bool, navClearLeft: Double, navClearRight: Double) {
     let t = aliveBoostProgress()
     let alpha = smoothstep(aliveMotion.boostAlpha)
     let slot = 36.0
     let step = 37.0
     let iconSize = isCompact ? 28.5 : 30.0
     let gap = isCompact ? 5.0 : 6.0
-    let right = top.maxX - 27.0
+    let right = (navActive && !navDockedLeft) ? dMin(navClearRight - 10.0, top.maxX - 27.0) : (top.maxX - 27.0)
     let regularAlpha = 1.0 - smoothstep(dClamp(aliveMotion.boostAlpha * 1.75, 0.0, 1.0))
     if regularAlpha > 0.004 {
         let left = right - 221.0
@@ -735,14 +735,19 @@ private func aliveWantedRow(canvas: DashCanvas, top: DashRect, iconAspect: Doubl
             y: top.y + 52.0, size: iconSize, gap: gap, iconAspect: iconAspect, opacity: regularAlpha)
     }
     if alpha <= 0.004 { return }
-    let center = dClamp(screenCenter, top.minX + 35.0, top.maxX - 35.0)
-    let halfWidth = dMin(center - top.minX, top.maxX - center) - 10.0
-    var scale = dClamp(halfWidth / 110.5, 0.24, 2.0)
+    let center: Double
+    var scale: Double
     if navActive {
-        let mapEdge = navDockedLeft ? top.minX + 243.0 : top.maxX - 243.0
-        let side = navDockedLeft ? center - mapEdge : mapEdge - center
-        let overMap = (mapTop - top.y - 17.0) / (40.0 + iconSize)
-        scale = dMin(scale, dMax(dMax(0.24, side / 110.5), overMap))
+        let openL = dMax(top.minX + 10.0, navClearLeft)
+        let openR = dMin(top.maxX - 10.0, navClearRight)
+        center = (openL + openR) * 0.5
+        let halfW = dMax(24.0, (openR - openL) * 0.5)
+        let maxHScale = (242.0 - (top.y + 12.0) - 8.0) / (40.0 + iconSize)
+        scale = dMin(dClamp(halfW / 110.5, 0.24, 1.25), dClamp(maxHScale, 0.24, 1.25))
+    } else {
+        center = dClamp(screenCenter, top.minX + 35.0, top.maxX - 35.0)
+        let halfWidth = dMin(center - top.minX, top.maxX - center) - 10.0
+        scale = dClamp(halfWidth / 110.5, 0.24, 2.0)
     }
     canvas.save()
     canvas.translate(dx: center, dy: top.y + 12.0)
@@ -815,7 +820,26 @@ private func aliveSmallIcon(canvas: DashCanvas, x: Double, y: Double, size: Doub
     canvas.restore()
 }
 
-private func sixNavRoute(canvas: DashCanvas, nav: NavigationHUDState, riderX: Double, riderY: Double, scale: Double, iconAspect: Double) {
+private func sixNavRoute(canvas: DashCanvas, nav: NavigationHUDState, riderX: Double, riderY: Double, scale: Double) {
+    if nav.passedPoints.count >= 2 {
+        let passed = DashPath()
+        var started = false
+        for point in nav.passedPoints {
+            let x = riderX + point.x * scale
+            let y = riderY + point.y * scale
+            if !started {
+                passed.moveTo(x, y)
+                started = true
+            } else {
+                passed.lineTo(x, y)
+            }
+        }
+        if started {
+            let dash = dMax(4.0, 6.0 * scale)
+            canvas.strokePath(path: passed, color: rgba(249.0, 237.0, 212.0, 0.34), lineWidth: dMax(2.2, 3.6 * scale),
+                cap: DashLineCap.round, join: DashLineJoin.round, dash: [dash, dash])
+        }
+    }
     let route = DashPath()
     var first = true
     for point in nav.upcomingPoints {
@@ -829,93 +853,250 @@ private func sixNavRoute(canvas: DashCanvas, nav: NavigationHUDState, riderX: Do
         }
     }
     if nav.upcomingPoints.count >= 2 {
-        canvas.strokePath(path: route, color: rgba(4.0, 2.0, 7.0), lineWidth: 11.0 * scale, cap: DashLineCap.round, join: DashLineJoin.round, dash: nil)
-        canvas.strokePath(path: route, color: rgba(255.0, 216.0, 49.0), lineWidth: 6.7 * scale, cap: DashLineCap.round, join: DashLineJoin.round, dash: nil)
+        canvas.strokePath(path: route, color: rgba(4.0, 2.0, 7.0, 0.94), lineWidth: dMax(6.5, 11.5 * scale),
+            cap: DashLineCap.round, join: DashLineJoin.round, dash: nil)
+        canvas.strokePath(path: route, color: rgba(255.0, 216.0, 49.0), lineWidth: dMax(4.0, 7.0 * scale),
+            cap: DashLineCap.round, join: DashLineJoin.round, dash: nil)
+    }
+    if nav.hasNextTurnPoint {
+        let tx = riderX + nav.nextTurnX * scale
+        let ty = riderY + nav.nextTurnY * scale
+        canvas.fillCircle(cx: tx, cy: ty, radius: dMax(4.0, 6.4 * scale), color: rgba(255.0, 176.0, 56.0, 0.42))
+        canvas.fillCircle(cx: tx, cy: ty, radius: dMax(2.2, 3.3 * scale), color: rgba(255.0, 255.0, 255.0, 0.96))
     }
     if nav.hasDestPoint {
-        let size = 29.0 * scale
-        sixIconDestination(canvas: canvas, x: riderX + nav.destX * scale - size * 0.5, y: riderY + nav.destY * scale - size * 0.5, size: size, iconAspect: iconAspect)
+        let size = dMax(16.0, 28.0 * scale)
+        sixIconDestination(canvas: canvas, x: riderX + nav.destX * scale - size * 0.5,
+            y: riderY + nav.destY * scale - size * 0.5, size: size, iconAspect: 1.0)
     }
 }
 
-private func sixNavModule(canvas: DashCanvas, nav: NavigationHUDState, x: Double, y: Double, height: Double, iconAspect: Double) {
-    canvas.save()
-    canvas.translate(dx: x, dy: y)
-    canvas.scale(sx: 1.0, sy: height / 188.0)
+private func sixNavRemainingText(_ nav: NavigationHUDState) -> String {
+    if nav.status == NavigationStatus.planning { return "路线规划中" }
+    if nav.status == NavigationStatus.rerouting { return "偏航重算中" }
+    if nav.status == NavigationStatus.arrived { return "已到达目的地" }
+    let hasDist = nav.remainingDistanceMeters > 0.0
+    let hasTime = nav.remainingDurationSeconds > 0.0
+    if hasDist && hasTime {
+        return "\(navFormatRemainingDist(nav.remainingDistanceMeters)) / \(navFormatRemainingTime(nav.remainingDurationSeconds))"
+    }
+    if hasDist { return navFormatRemainingDist(nav.remainingDistanceMeters) }
+    if hasTime { return navFormatRemainingTime(nav.remainingDurationSeconds) }
+    return ""
+}
 
-    let window = DashPath()
-    window.moveTo(27.0, 0.0)
-    window.lineTo(205.0, 0.0)
-    window.quadTo(228.0, 0.0, 224.0, 22.0)
-    window.lineTo(194.0, 166.0)
-    window.quadTo(188.0, 188.0, 163.0, 188.0)
-    window.lineTo(24.0, 188.0)
-    window.quadTo(1.0, 188.0, 2.0, 163.0)
-    window.lineTo(11.0, 19.0)
-    window.quadTo(13.0, 2.0, 27.0, 0.0)
-    window.close()
-    canvas.clipPath(path: window, evenOdd: false)
-    let box = DashRect(x: 0.0, y: 0.0, width: 225.0, height: 188.0)
-    canvas.fillRect(rect: box, color: rgba(38.0, 19.0, 44.0))
-
-    let mapAspect = iconAspect * 188.0 / height
-    if nav.simpleMode {
-        sixNavInstruction(canvas: canvas, nav: nav, y: 67.0, iconAspect: mapAspect)
+private func sixNavDeck(canvas: DashCanvas, mirrored: Bool) {
+    let deck = DashPath()
+    if mirrored {
+        deck.moveTo(0.0, 388.0)
+        deck.lineTo(185.0, 326.0)
+        deck.lineTo(268.0, 248.0)
+        deck.lineTo(558.0, 248.0)
+        deck.lineTo(594.0, 415.0)
+        deck.lineTo(1024.0, 415.0)
+        deck.lineTo(1024.0, 600.0)
+        deck.lineTo(0.0, 600.0)
+        deck.close()
     } else {
-        // Reserve the module header for instructions. Clip the tile and the route together below it.
-        canvas.save()
-        canvas.clipRect(rect: DashRect(x: 0.0, y: 54.0, width: 225.0, height: 134.0))
-        let riderX = 101.0
-        let riderY = 155.0
-        let scale = 0.73
-
-        if nav.hasMapBackdrop {
-            // Same projected rider-relative scale, tile anchor and heading as NavViewportWidget.
-            let tilePx = dMax(256.0, nav.mapBackdropTilePx)
-            let tileSize = tilePx * dMax(0.25, nav.mapBackdropScale) * scale
-            canvas.drawImage(name: "__nav_map_backdrop", cx: riderX, cy: riderY, width: tileSize, height: tileSize,
-                anchorX: 0.5 + nav.mapBackdropOffsetX / tilePx, anchorY: 0.5 + nav.mapBackdropOffsetY / tilePx,
-                rotationDeg: nav.isNorthUp ? 0.0 : -nav.mapHeadingDeg, alpha: 0.95)
-        }
-        sixNavRoute(canvas: canvas, nav: nav, riderX: riderX, riderY: riderY, scale: scale, iconAspect: mapAspect)
-        if nav.status == NavigationStatus.navigating || nav.status == NavigationStatus.rerouting || nav.status == NavigationStatus.arrived {
-            sixIconRider(canvas: canvas, x: riderX - 20.0, y: riderY - 20.0, size: 40.0, iconAspect: mapAspect, headingDeg: nav.isNorthUp ? nav.riderHeadingDeg : 0.0)
-        }
-        canvas.restore()
-
-        canvas.drawLine(x1: 23.0, y1: 53.5, x2: 195.0, y2: 53.5,
-            color: rgba(249.0, 237.0, 212.0, 0.43), width: 1.6, cap: DashLineCap.butt)
-        sixNavInstruction(canvas: canvas, nav: nav, y: 7.0, iconAspect: mapAspect)
+        deck.moveTo(0.0, 415.0)
+        deck.lineTo(410.0, 415.0)
+        deck.lineTo(432.0, 248.0)
+        deck.lineTo(706.0, 248.0)
+        deck.lineTo(748.0, 326.0)
+        deck.lineTo(1024.0, 388.0)
+        deck.lineTo(1024.0, 600.0)
+        deck.lineTo(0.0, 600.0)
+        deck.close()
     }
-    canvas.restore()
+    canvas.fillPath(path: deck, color: rgba(27.0, 13.0, 32.0))
 }
 
-private func sixNavInstruction(canvas: DashCanvas, nav: NavigationHUDState, y: Double, iconAspect: Double) {
+private func sixNavPeakSpeed(canvas: DashCanvas, maxSpeedKmh: Double, x: Double) {
+    guard maxSpeedKmh > 0.0 else { return }
+    let ink = sixCream()
+    sixText(canvas: canvas, text: "本次最高车速", x: x, y: 268.0, size: 19.0, span: 155.0, color: withAlpha(ink, 0.80))
+    sixText(canvas: canvas, text: "\(fmt0(maxSpeedKmh)) km/h", x: x, y: 294.0, size: 26.0, span: 175.0, color: ink)
+}
+
+private func sixNavHeader(canvas: DashCanvas, nav: NavigationHUDState, cardX: Double, cardY: Double, cardW: Double, iconAspect: Double) {
+    let iconSize = 54.0
+    let iconX = cardX + 36.0
+    let iconY = cardY + 19.0
     let maneuver = nav.maneuver
     if maneuver == NavigationManeuver.left {
-        sixIconLeft(canvas: canvas, x: 24.0, y: y, size: 40.0, iconAspect: iconAspect)
+        sixIconLeft(canvas: canvas, x: iconX, y: iconY, size: iconSize, iconAspect: iconAspect)
     } else if maneuver == NavigationManeuver.right {
-        sixIconRight(canvas: canvas, x: 24.0, y: y, size: 40.0, iconAspect: iconAspect)
+        sixIconRight(canvas: canvas, x: iconX, y: iconY, size: iconSize, iconAspect: iconAspect)
     } else {
         canvas.save()
-        sixIconTransform(canvas: canvas, x: 24.0, y: y, size: 40.0, iconAspect: iconAspect)
+        sixIconTransform(canvas: canvas, x: iconX, y: iconY, size: iconSize, iconAspect: iconAspect)
         sixIconBadge(canvas: canvas)
-        drawNavTurnGlyph(canvas: canvas, cx: 32.0, cy: 32.0, scale: 1.15, maneuver: maneuver, color: rgba(119.0, 242.0, 217.0))
+        drawNavTurnGlyph(canvas: canvas, cx: 32.0, cy: 32.0, scale: 1.25, maneuver: maneuver, color: rgba(119.0, 242.0, 217.0))
         canvas.restore()
     }
-    var text = ""
+    let primary: String
+    let secondary: String
     if nav.status == NavigationStatus.planning {
-        text = "规划中"
+        primary = "规划中"
+        secondary = truncateLabel(strLen(nav.destinationName) > 0 ? nav.destinationName : "计算导航路线", 10)
     } else if nav.status == NavigationStatus.rerouting {
-        text = "重算中"
+        primary = "偏航重算"
+        secondary = truncateLabel(strLen(nav.destinationName) > 0 ? nav.destinationName : "重新规划中", 10)
     } else if nav.status == NavigationStatus.arrived {
-        text = "已到达"
-    } else if nav.nextTurnDistanceMeters < 1000.0 {
-        text = "\(iMax(0, roundInt(nav.nextTurnDistanceMeters))) m"
+        primary = "已到达"
+        secondary = truncateLabel(strLen(nav.destinationName) > 0 ? nav.destinationName : "目的地附近", 10)
     } else {
-        text = "\(fmt1(nav.nextTurnDistanceMeters / 1000.0)) km"
+        primary = navFormatLargeTurnDist(dClamp(nav.nextTurnDistanceMeters, 0.0, 100000000.0))
+        let road = nav.nextRoadName
+        secondary = truncateLabel(strLen(road) > 0 ? road : navManeuverActionLabel(maneuver), 10)
     }
-    sixText(canvas: canvas, text: text, x: 77.0, y: y + 20.0, size: 32.0, span: 126.0, color: sixCream())
+    let textX = cardX + 106.0
+    let textSpan = cardW - 134.0
+    sixText(canvas: canvas, text: primary, x: textX, y: cardY + 36.0, size: 44.0, span: textSpan, color: sixCream())
+    canvas.drawText(text: secondary, x: textX, y: cardY + 71.0, size: 21.0, weight: DashFontWeight.bold,
+        color: rgba(249.0, 237.0, 212.0, 0.88), align: DashTextAlign.left, monoDigits: false, skew: 0.08)
+}
+
+private func sixNavBigCard(canvas: DashCanvas, ctx: DashThemeContext, nav: NavigationHUDState,
+    cardX: Double, cardY: Double, cardW: Double, cardH: Double, work: DashRect, sx: Double, sy: Double, iconAspect: Double) {
+    let slant = 24.0
+    let headerH = 92.0
+    let window = DashPath()
+    window.moveTo(cardX + slant + 18.0, cardY)
+    window.lineTo(cardX + cardW - 18.0, cardY)
+    window.quadTo(cardX + cardW + 4.0, cardY, cardX + cardW, cardY + 22.0)
+    window.lineTo(cardX + cardW - slant, cardY + cardH - 22.0)
+    window.quadTo(cardX + cardW - slant - 4.0, cardY + cardH, cardX + cardW - slant - 24.0, cardY + cardH)
+    window.lineTo(cardX + 18.0, cardY + cardH)
+    window.quadTo(cardX - 4.0, cardY + cardH, cardX, cardY + cardH - 22.0)
+    window.lineTo(cardX + slant, cardY + 22.0)
+    window.quadTo(cardX + slant + 4.0, cardY, cardX + slant + 18.0, cardY)
+    window.close()
+
+    canvas.save()
+    canvas.clipPath(path: window, evenOdd: false)
+    canvas.fillRect(rect: DashRect(x: cardX - 6.0, y: cardY, width: cardW + 12.0, height: cardH), color: rgba(38.0, 19.0, 44.0, 0.96))
+
+    let mapPxH = (cardH - headerH) * sy
+    let useSimple = nav.simpleMode || mapPxH < 88.0
+    if useSimple {
+        // High-contrast Simple Navigation layout inside the A-card.
+        let maneuver = nav.maneuver
+        let bigSize = 84.0
+        let cx = cardX + cardW * 0.5
+        if maneuver == NavigationManeuver.left {
+            sixIconLeft(canvas: canvas, x: cx - bigSize * 0.5, y: cardY + 52.0, size: bigSize, iconAspect: iconAspect)
+        } else if maneuver == NavigationManeuver.right {
+            sixIconRight(canvas: canvas, x: cx - bigSize * 0.5, y: cardY + 52.0, size: bigSize, iconAspect: iconAspect)
+        } else {
+            canvas.save()
+            sixIconTransform(canvas: canvas, x: cx - bigSize * 0.5, y: cardY + 52.0, size: bigSize, iconAspect: iconAspect)
+            sixIconBadge(canvas: canvas)
+            drawNavTurnGlyph(canvas: canvas, cx: 32.0, cy: 32.0, scale: 1.45, maneuver: maneuver, color: rgba(119.0, 242.0, 217.0))
+            canvas.restore()
+        }
+        let primary: String
+        let secondary: String
+        if nav.status == NavigationStatus.planning {
+            primary = "规划中"
+            secondary = truncateLabel(strLen(nav.destinationName) > 0 ? nav.destinationName : "计算导航路线", 12)
+        } else if nav.status == NavigationStatus.rerouting {
+            primary = "偏航重算"
+            secondary = truncateLabel(strLen(nav.destinationName) > 0 ? nav.destinationName : "重新规划中", 12)
+        } else if nav.status == NavigationStatus.arrived {
+            primary = "已到达"
+            secondary = truncateLabel(strLen(nav.destinationName) > 0 ? nav.destinationName : "目的地附近", 12)
+        } else {
+            primary = navFormatLargeTurnDist(dClamp(nav.nextTurnDistanceMeters, 0.0, 100000000.0))
+            secondary = truncateLabel(strLen(nav.nextRoadName) > 0 ? nav.nextRoadName : navManeuverActionLabel(maneuver), 12)
+        }
+        canvas.drawText(text: primary, x: cx, y: cardY + 184.0, size: 52.0, weight: DashFontWeight.heavy,
+            color: sixCream(), align: DashTextAlign.center, monoDigits: true, skew: 0.14)
+        canvas.drawText(text: secondary, x: cx, y: cardY + 240.0, size: 24.0, weight: DashFontWeight.bold,
+            color: rgba(249.0, 237.0, 212.0, 0.88), align: DashTextAlign.center, monoDigits: false, skew: 0.06)
+    } else {
+        // Clip map body below the header, then switch to 1:1 isotropic screen pixels so
+        // __nav_map_backdrop tiles and Mercator route polylines stay pixel-locked on all 9 screens.
+        canvas.save()
+        canvas.clipRect(rect: DashRect(x: cardX - 6.0, y: cardY + headerH, width: cardW + 12.0, height: cardH - headerH))
+        canvas.scale(sx: 1.0 / sx, sy: 1.0 / sy)
+        canvas.translate(dx: -work.minX, dy: 58.0 * sy - work.minY)
+
+        let mapPxLeft = work.minX + (cardX + slant * 0.28) * sx
+        let mapPxRight = work.minX + (cardX + cardW - slant * 0.72) * sx
+        let mapPxTop = work.minY + (cardY + headerH - 58.0) * sy
+        let mapPxW = dMax(40.0, mapPxRight - mapPxLeft)
+        let vpScale = dMin(mapPxW / 228.0, mapPxH / 220.0)
+        let riderX = (mapPxLeft + mapPxRight) * 0.5
+        let riderY = mapPxTop + mapPxH * 0.718
+        let isActive = nav.status == NavigationStatus.navigating
+            || nav.status == NavigationStatus.rerouting
+            || nav.status == NavigationStatus.arrived
+            || nav.status == NavigationStatus.planning
+        let heading = nav.isNorthUp ? 0.0 : ((nav.hasMapBackdrop || isActive) ? nav.mapHeadingDeg : ctx.s.headingDegrees)
+        let riderHeading = (nav.hasMapBackdrop || isActive) ? nav.riderHeadingDeg : ctx.s.headingDegrees
+        let arrowRotDeg = nav.isNorthUp ? riderHeading : 0.0
+
+        canvas.fillRect(rect: DashRect(x: mapPxLeft - 40.0, y: mapPxTop - 4.0, width: mapPxW + 80.0, height: mapPxH + 8.0),
+            color: rgba(18.0, 14.0, 28.0))
+
+        if nav.hasMapBackdrop {
+            let tilePx = dMax(256.0, nav.mapBackdropTilePx)
+            let drawSize = tilePx * dMax(0.25, nav.mapBackdropScale) * vpScale
+            let anchorX = 0.5 + nav.mapBackdropOffsetX / tilePx
+            let anchorY = 0.5 + nav.mapBackdropOffsetY / tilePx
+            canvas.drawImage(name: "__nav_map_backdrop", cx: riderX, cy: riderY, width: drawSize, height: drawSize,
+                anchorX: anchorX, anchorY: anchorY, rotationDeg: -heading, alpha: 0.95)
+            canvas.fillRect(rect: DashRect(x: mapPxLeft - 40.0, y: mapPxTop - 4.0, width: mapPxW + 80.0, height: mapPxH + 8.0),
+                color: rgba(8.0, 5.0, 16.0, 0.14))
+        } else {
+            // Degraded radar rings only (no fake street geometry).
+            for rIndex in 1..<4 {
+                let rad = toDouble(rIndex) * 52.0 * vpScale
+                canvas.drawArc(cx: riderX, cy: riderY, radius: rad, startDeg: 0.0, endDeg: 360.0,
+                    color: rgba(249.0, 237.0, 212.0, 0.11), lineWidth: dMax(1.0, 1.3 * vpScale), cap: DashLineCap.butt)
+            }
+        }
+
+        if isActive {
+            sixNavRoute(canvas: canvas, nav: nav, riderX: riderX, riderY: riderY, scale: vpScale)
+        }
+        let arrowSize = dMax(24.0, 42.0 * vpScale)
+        sixIconRider(canvas: canvas, x: riderX - arrowSize * 0.5, y: riderY - arrowSize * 0.5,
+            size: arrowSize, iconAspect: 1.0, headingDeg: arrowRotDeg)
+
+        // Subtle North indicator.
+        let northRad = (-heading - 90.0) * DASH_PI / 180.0
+        let nx = dClamp(riderX + dCos(northRad) * 62.0 * vpScale, mapPxLeft + 18.0 * vpScale, mapPxRight - 18.0 * vpScale)
+        let ny = dClamp(riderY + dSin(northRad) * 44.0 * vpScale, mapPxTop + 18.0 * vpScale, mapPxTop + mapPxH - 18.0 * vpScale)
+        canvas.drawText(text: "N", x: nx, y: ny, size: dMax(10.0, 13.0 * vpScale), weight: DashFontWeight.heavy,
+            color: rgba(255.0, 95.0, 118.0, 0.90), align: DashTextAlign.center, glowColor: rgba(0.0, 0.0, 0.0, 0.85))
+
+        if !nav.hasMapBackdrop {
+            let badgeW = dMax(74.0, 96.0 * vpScale)
+            let badgeH = dMax(18.0, 24.0 * vpScale)
+            let badgeX = mapPxRight - badgeW - 10.0 * vpScale
+            let badgeY = mapPxTop + 8.0 * vpScale
+            let pill = DashPath()
+            pill.addRoundedRect(DashRect(x: badgeX, y: badgeY, width: badgeW, height: badgeH), badgeH * 0.5)
+            canvas.fillPath(path: pill, color: rgba(27.0, 13.0, 32.0, 0.84))
+            canvas.strokePath(path: pill, color: rgba(249.0, 237.0, 212.0, 0.34), lineWidth: 1.0, cap: DashLineCap.butt, join: DashLineJoin.miter, dash: nil)
+            canvas.drawText(text: "底图未加载", x: badgeX + badgeW * 0.5, y: badgeY + badgeH * 0.5,
+                size: dMax(10.0, 12.5 * vpScale), weight: DashFontWeight.bold, color: rgba(249.0, 237.0, 212.0, 0.88), align: DashTextAlign.center)
+        }
+        canvas.restore()
+
+        canvas.drawLine(x1: cardX + 22.0, y1: cardY + headerH, x2: cardX + cardW - 16.0, y2: cardY + headerH,
+            color: rgba(249.0, 237.0, 212.0, 0.42), width: 1.8, cap: DashLineCap.butt)
+        sixNavHeader(canvas: canvas, nav: nav, cardX: cardX, cardY: cardY, cardW: cardW, iconAspect: iconAspect)
+    }
+    canvas.restore()
+
+    let remaining = sixNavRemainingText(nav)
+    if strLen(remaining) > 0 {
+        sixText(canvas: canvas, text: remaining, x: cardX + 10.0, y: cardY + cardH + 17.0,
+            size: 21.0, span: cardW - 22.0, color: sixCream())
+    }
 }
 
 public func drawSixStarsAliveTheme(canvas: DashCanvas, powerFX: PowerFXState, reactiveFX: ReactiveThemeState, s: TelemetrySnapshot) {
@@ -933,6 +1114,8 @@ public func drawSixStarsAliveTheme(canvas: DashCanvas, powerFX: PowerFXState, re
     let artRight = (upper.maxX - work.minX) / sx
     let art = DashRect(x: artLeft, y: 58.0, width: artRight - artLeft, height: 397.0)
     let iconAspect = sx / sy
+    let navActive = ctx.signals.isNavActive
+    let navMirrored = sp.floatingAnchor == KeepoutAnchor.topLeft
     aliveUpdateMk2Session(s: s, gear: s.vehicleGear)
     let activeGearLabel = aliveResolvedGearLabel(s.vehicleGear, s: s)
     let scene = aliveSceneID(activeGearLabel)
@@ -946,9 +1129,13 @@ public func drawSixStarsAliveTheme(canvas: DashCanvas, powerFX: PowerFXState, re
     canvas.scale(sx: sx, sy: sy)
     let fullArt = DashRect(x: -work.minX / sx, y: 58.0 - work.minY / sy, width: sp.width / sx, height: 397.0 + work.minY / sy)
     aliveArt(canvas: canvas, visible: fullArt, art: art, iconAspect: iconAspect, navDockedLeft: stage.navDockedLeft,
-        phase: phase)
+        navActive: navActive, phase: phase)
     // The original deck shape is art. Fill beneath it before applying the readout mask.
-    sixDeck(canvas: canvas)
+    if navActive {
+        sixNavDeck(canvas: canvas, mirrored: navMirrored)
+    } else {
+        sixDeck(canvas: canvas)
+    }
     canvas.restore()
     aliveAlarmEdges(canvas: canvas, width: sp.width, height: sp.height)
 
@@ -957,27 +1144,43 @@ public func drawSixStarsAliveTheme(canvas: DashCanvas, powerFX: PowerFXState, re
     canvas.translate(dx: work.minX, dy: work.minY - 58.0 * sy)
     canvas.scale(sx: sx, sy: sy)
 
-    let mapBottom = 325.0
-    let mapTop = 137.0
-    let mapHeight = dMin(mapBottom - mapTop, dMax(90.0, upper.height / sy - 85.0))
-    if ctx.signals.isNavActive {
+    let cardW = 376.0
+    let cardH = 324.0
+    let cardY = 88.0
+    let cardX = navMirrored ? (1006.0 - cardW) : 16.0
+    if navActive {
         let nav = ctx.effectiveNav
-        let dockLeft = stage.navDockedLeft
-        let mapX = dockLeft ? art.minX + 7.0 : art.maxX - 235.0
-        sixNavModule(canvas: canvas, nav: nav, x: mapX, y: mapBottom - mapHeight, height: mapHeight, iconAspect: iconAspect)
+        sixNavBigCard(canvas: canvas, ctx: ctx, nav: nav, cardX: cardX, cardY: cardY, cardW: cardW, cardH: cardH,
+            work: work, sx: sx, sy: sy, iconAspect: iconAspect)
     }
+    let navClearLeft = navMirrored ? (art.minX + 10.0) : (cardX + cardW + 14.0)
+    let navClearRight = navMirrored ? (cardX - 14.0) : (art.maxX - 10.0)
     aliveWantedRow(canvas: canvas, top: art, iconAspect: iconAspect, isCompact: ctx.metrics.isCompactScreen,
-        level: level, coastalGear: coastalGear, screenCenter: (sp.width * 0.5 - work.minX) / sx, navActive: ctx.signals.isNavActive,
-        navDockedLeft: stage.navDockedLeft, mapTop: mapBottom - mapHeight)
+        level: level, coastalGear: coastalGear, screenCenter: (sp.width * 0.5 - work.minX) / sx, navActive: navActive,
+        navDockedLeft: !navMirrored, navClearLeft: navClearLeft, navClearRight: navClearRight)
 
-    canvas.save()
-    if sp.floatingAnchor == KeepoutAnchor.topLeft {
-        canvas.translate(dx: 52.0, dy: 17.0)
-        canvas.scale(sx: 0.96, sy: 0.96)
+    if navActive {
+        canvas.save()
+        if navMirrored {
+            canvas.translate(dx: 25.0, dy: 132.0)
+            canvas.scale(sx: 0.71, sy: 0.71)
+        } else {
+            canvas.translate(dx: 228.0, dy: 96.0)
+            canvas.scale(sx: 0.78, sy: 0.78)
+        }
+        sixSpeed(canvas: canvas, kmh: s.speedKmh)
+        canvas.restore()
+        sixNavPeakSpeed(canvas: canvas, maxSpeedKmh: s.maxSpeedKmh, x: navMirrored ? 282.0 : 440.0)
+    } else {
+        canvas.save()
+        if sp.floatingAnchor == KeepoutAnchor.topLeft {
+            canvas.translate(dx: 52.0, dy: 17.0)
+            canvas.scale(sx: 0.96, sy: 0.96)
+        }
+        sixSpeed(canvas: canvas, kmh: s.speedKmh)
+        canvas.restore()
+        sixPeakSpeed(canvas: canvas, maxSpeedKmh: s.maxSpeedKmh)
     }
-    sixSpeed(canvas: canvas, kmh: s.speedKmh)
-    canvas.restore()
-    sixPeakSpeed(canvas: canvas, maxSpeedKmh: s.maxSpeedKmh)
     sixLoad(canvas: canvas, ctx: ctx, iconAspect: iconAspect)
     sixFooter(canvas: canvas, ctx: ctx, iconAspect: iconAspect)
     canvas.restore()
